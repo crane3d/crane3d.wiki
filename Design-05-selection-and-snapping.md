@@ -38,7 +38,7 @@ graph TD
 
 ## 2. 三维几何捕捉系统 (`src/editor/snaps/`)
 
-捕捉系统基于 SMLib `IKernelQueries`（`closestPointOnCurve`、`closestPointOnFace`、`intersectCurves`、`intersectCurveBrep`）与 `HandleRef` 提供精确几何吸附：
+捕捉系统基于 SMLib `IKernelQueries`（`closestPointOnCurve`、`closestPointOnFace`、`intersectCurves`、`intersectCurveBrep`、规范曲线几何信息与解析 Frenet 导数）与 `HandleRef` 提供精确几何吸附：
 
 ```mermaid
 classDiagram
@@ -71,5 +71,5 @@ classDiagram
 
 ### 2.2 约束、衍生捕捉与增量缓存
 * **几何约束 (`OrRestriction`)**：将点输入约束在直线、平面或候选约束并集内。
-* **上下文衍生捕捉**：光标吸附到曲线时动态生成**切线（Tangent）**、**法线（Normal）**与**副法线（Binormal）**参考轴；连续拾取两点涉及两条曲线时自动计算**公切线（Tan/Tan）**捕捉点。
+* **上下文衍生捕捉**：基于原生 SMLib 规范曲线信息与解析 Frenet 导数，光标吸附到曲线时动态生成**切线（Tangent）**、**法线（Normal）**与**副法线（Binormal）**参考轴；连续拾取两点涉及两条曲线时自动计算**公切线（Tan/Tan）**捕捉点。
 * **增量几何缓存 (`SnapManagerGeometryCache.ts`)**：监听对象增删与隐藏信号增量更新缓存，在 `PointPicker` 中结合屏幕像素距离与权重输出最佳 `{ position, orientation }` 捕捉投影。

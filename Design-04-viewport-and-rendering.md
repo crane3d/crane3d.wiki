@@ -1,6 +1,6 @@
 # 04. 视口系统、可视化模型与 Three.js 渲染管线
 
-> 核心源码：`src/components/viewport/Viewport.tsx`, `src/components/viewport/ViewportNavigator.ts`, `src/editor/MeshCreator.ts`, `src/visual_model/*`
+> 核心源码：`src/components/viewport/Viewport.tsx`, `src/components/viewport/ViewportNavigator.ts`, `src/editor/MeshCreator.ts`, `src/visual_model/*`, `backends/smlib/src/tessellator.cc`
 
 ## 1. 视口架构 (`src/components/viewport/Viewport.tsx`)
 
@@ -48,11 +48,12 @@ flowchart LR
 * **ViewCube 顶部避让 (`ViewportNavigator.ts`)**：右上角导航球通过 `topOffset`（`44px`，窄矮窗口 `max-height: 639px` 时自适应缩放为 `84px`）避让 `40px` 顶部实色 `TitleBar`，并与下方右侧 `Snaps/Planes` 组合舱保持清晰间距。
 * **Three.js r140 版本约束**：`OutlinePass.js`、`Viewport.tsx` 与 `VisualModel.ts` 深度依赖 Three.js `0.140.0` 的 `sRGBEncoding`、`PlaneBufferGeometry` 与 `GammaCorrectionShader`，不可随意跨大版本升级 `three`。
 
-## 3. B-Rep 网格细分与可视化模型 (`MeshCreator.ts` & `VisualModel.ts`)
+## 3. B-Rep 网格细分与可视化模型 (`MeshCreator.ts`, `tessellator.cc` & `VisualModel.ts`)
 
 ```text
 SMLib HandleRef (C++ B-Rep, 1:1 世界单位)
    │
+   ▼  TessellateBrep (自适应包围盒容差 + Newell 耳切 + 面变法线 + 水密边界提取)
    ▼  CachedSerialMeshCreator (LRU-512 缓存，键为 handleId:generation:quality)
    ▼  VisualModelBuilder (SolidBuilder / SpaceInstanceBuilder / PlaneInstanceBuilder)
 visual.Solid (Three.js Object3D)
@@ -61,6 +62,11 @@ visual.Solid (Three.js Object3D)
         └── CurveGroup (LineSegments2 高精度边线 + X-Ray 透视线，绑定 edgeId)
 ```
 
+* **自适应高精度网格化策略 (`backends/smlib/src/tessellator.cc`)**：
+  * 按 B-Rep 包围盒对角线自适应缩放 `chordHeightTolerance`，结合 `SmApiTessellate` 诊断与 `bAllowPartial` / 仅角度 / SMLib 默认参数降级，确保薄壁曲面无破洞且空 B-Rep 安全返回空网格。
+  * 遍历 `OuterPolyLoop` 执行 Newell 平面耳切与面内顶点索引共享，提取精确面变顶点法线（不跨锐边串色），并通过 $O(1)$ 面积加权法向绕序校验保证封闭体朝向一致。
+  * 直接基于已重映射的 `SmPolyFace->GetOriginalFace()` 提取水密边界折线（带面偶与 `SmApiTessellateBoundaries` 回退）。
+  * `TessellationOptions` 与 `MeshCreator` 暴露可选 `maxEdgeLength` 与 `maxAspectRatio` 参数用于精细网格控制。
 * **`CachedSerialMeshCreator`**：按 `${handle.id}:${handle.generation}:${quality}` 缓存 SMLib 细分网格（容量 512），显著降低撤销/重做与重复预览时的重复细分开销。
 * **多级精度**：区分正式实体高精度、曲线/面域常规精度与交互预览快速精度。
 

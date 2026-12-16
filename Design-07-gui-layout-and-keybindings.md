@@ -1,6 +1,6 @@
 # 07. GUI 布局架构、Web Components 界面与快捷键引擎
 
-> 核心源码：`src/index.html`, `src/css/index.css`, `src/components/*`, `src/startup/*`, `dot-crane3d/*`  
+> 核心源码：`src/index.html`, `src/css/index.css`, `src/components/*`, `src/startup/*`, `dot-crane3d/*`, `src/Menu.ts`  
 > 布局方案参考：`docs/plans/gui.md` 与 `docs/plans/gui-layout.svg`
 
 ## 1. 全画幅 3D 视口 + 悬浮 HUD 架构
@@ -8,7 +8,7 @@
 Crane3D 已彻底移除旧版弹性分屏容器（`crane3d-pane-axis` / `crane3d-pane-resize-handle`）与右侧 `crane3d-stats` 面板，采用**全画幅 3D 视口（`.gui-stage`）+ 无遮挡分层悬浮 HUD** 架构：
 
 ```text
-body (src/index.html)
+body (src/index.html, 深色背景 #191919 防启动白屏)
  ├── <crane3d-titlebar>                # Row 1: 独立实色深灰顶栏 (40px, z-40)
  ├── .gui-stage (100vw × 100vh)
  │    └── <crane3d-viewport>           # 全画幅 3D WebGL 画布
@@ -34,13 +34,14 @@ body (src/index.html)
 
 ## 2. 核心 HUD 组件设计 (`src/components/`)
 
-### 2.1 实色标题栏与下拉菜单 (`TitleBar.tsx`, `Menu.tsx`, `MenuManager.ts`)
+### 2.1 实色标题栏、动态版本与下拉菜单 (`TitleBar.tsx`, `Menu.tsx`, `MenuManager.ts`, `src/Menu.ts`)
 * **独立实色视觉区分**：`.gui-titlebar` 使用 `#121418` 实色背景、底部 1px 细边框与柔和阴影，与 3D 视口清晰分层；左侧文件/设置按钮垂直居中对齐。
-* **文档标题与未保存指示**：居中渲染 `.gui-titlebar-doc`（`pointer-events: none` 不阻挡 Electron `-webkit-app-region: drag` 窗口拖拽），监听 `editor.signals.documentChanged` 动态显示当前 `.crane` 文件名（无文件时显示 `Untitled`）、完整路径悬浮提示与 `#60a5fa` 未保存圆点（`.gui-titlebar-dirty`）。
+* **文档标题、动态版本与未保存指示**：主窗口与 `document.title` 动态读取 `package.json` 的 `productName` 与 `version`；顶栏居中渲染 `.gui-titlebar-doc`（`pointer-events: none` 不阻挡 Electron `-webkit-app-region: drag` 窗口拖拽），监听 `editor.signals.documentChanged` 在打开、拖拽（`webUtils.getPathForFile`）、导入与备份恢复全路径持久化同步当前 `.crane` 文件名（无文件时显示 `Untitled`）、完整路径悬浮提示与 `#60a5fa` 未保存圆点（`.gui-titlebar-dirty`）。
 * **点击型与右键型菜单分离**：
   * 所有 `.crane3d-menu` 显式声明 `-webkit-app-region: no-drag`，防止被 Electron 标题栏拖拽命中区劫持。
   * 标题栏 `trigger="onclick"` 菜单使用 `.crane3d-menu--click`，不再因 `mouseleave` 误关，支持再次点击切换、点击外部 `pointerdown` 关闭、按 `Escape` 关闭以及文件/设置菜单互斥切换。
   * 视口头部 `trigger="oncontextmenu"` 右键菜单保持原有 `mouseleave` 轻量化关闭体验。
+* **诊断与故障排查菜单 (`Help`)**：集成 `Export Diagnostic Report...`（一键导出当前/崩溃会话诊断报告）、`Open Logs Folder`（打开按会话隔离的日志根目录）与 `Emergency clear backup`（紧急清空损坏备份），实现细节见 [`09-diagnostics-logging-and-crash-reporting.md`](Design-09-diagnostics-logging-and-crash-reporting)。
 
 ### 2.2 工具栏、创建面板与参数对话框
 * **顶部水平创建面板 (`<crane3d-palette>`)**：横向排列曲线与实体创建按钮，支持 **`ButtonGroup` 长按向下展开**子菜单并在窗口边缘自动裁剪限位。

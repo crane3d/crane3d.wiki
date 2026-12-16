@@ -4,7 +4,7 @@
 
 ## 1. 中央协调器 (`Editor.ts` & `EditorSignals.ts`)
 
-`Editor` 是渲染进程的依赖注入容器与生命周期枢纽，负责初始化并连接所有子系统、维护活跃视口集合、管理当前打开的 `.crane` 文档状态（`currentFilePath`、`isDirty`）以及提供文件打开/导出入口。
+`Editor` 是渲染进程的依赖注入容器与生命周期枢纽，负责初始化并连接所有子系统、维护活跃视口集合、管理当前打开的 `.crane` 文档状态（`currentFilePath`、`isDirty`）以及提供文件打开/导出与新建文档入口。
 
 | 核心属性 | 类型 | 职责说明 |
 | :--- | :--- | :--- |
@@ -15,12 +15,19 @@
 | **`executor`** | `CommandExecutor` | 命令入队、中断、取消与历史快照提交 |
 | **`history`** / **`originator`** | `History` / `EditorOriginator` | 多子系统 Memento 备忘录收集与 Undo/Redo 栈 |
 | **`importer`** | `ImporterExporter` | `.crane` / `.smb` / `.obj` / `.stl` 原生读写与 STEP/IGES 转换桥 |
-| **`currentFilePath` / `isDirty`** | `string \| undefined` / `boolean` | 追踪当前 `.crane` 文档路径与未保存状态，自动同步 `document.title` 与 `TitleBar` |
+| **`currentFilePath` / `isDirty`** | `string \| undefined` / `boolean` | 追踪当前 `.crane` 文档路径与未保存状态，跨打开、拖拽、导入与备份恢复持久化同步至 `document.title` 与 `TitleBar` |
 
 ### 1.1 关键事件信号 (`EditorSignals.ts`)
 * **几何变更**：`objectAdded`、`objectRemoved`、`objectReplaced`、`sceneGraphChanged`
 * **选区与交互**：`selectionChanged`、`selectionDelta`、`hoverDelta`、`factoryUpdated`、`commandStarted`、`commandEnded`
 * **历史与文档**：`historyAdded`、`historyChanged`、`documentChanged`、`backupLoaded`、`viewportActivated`
+
+### 1.2 进程内新建文档 (`Editor.clear()`)
+`New Document` 已彻底移除早期主进程调用 `forcefullyCrashRenderer()` 强杀渲染进程的做法，改为完全在进程内执行 `Editor.clear()`：
+1. 取消当前活跃命令并清空 `hovered` / `selected` 选区；
+2. 调用 `history.clear()` 与 `originator.clear()`（同步释放几何、材质、参考图句柄）；
+3. 重置 `currentFilePath` / `isDirty` 文档元数据并清除临时备份；
+4. 派发 `documentChanged` / `backupLoaded` 信号刷新视口、大纲与撤销历史面板，并重新入队默认空闲命令。
 
 ## 2. 几何数据库 (`GeometryDatabase.ts` & `DatabaseProxy.ts`)
 
@@ -39,7 +46,7 @@
 * **`automatics`**：标记由闭合共面曲线自动生成的 `Region` 面域对象。
 
 ### 2.2 临时对象与幻影预览
-* **临时对象 (`temporaryObjects`)**：命令交互拖拽期间通过 `addTemporaryItem()` / `replaceWithTemporaryItem()` 在独立 Three.js 场景中实时渲染预览体并临时隐藏原实体；取消时直接清理并恢复原状，确认时 `commit()` 正式入库。
+* **临时对象 (`temporaryObjects`)**：命令交互拖拽期间通过 `addTemporaryItem()` / `replaceWithTemporaryItem()` 在独立 Three.js 场景中实时渲染预览体并临时隐藏原实体；临时网格生成失败时自动恢复原始对象可见性并释放临时句柄；取消时清理并恢复原状，确认时 `commit()` 正式入库。
 * **幻影对象 (`phantomObjects`)**：通过 `addPhantom()` 渲染颜色编码的半透明参考体（例如布尔差集中的红色工具体预览）。
 
 ## 3. 场景层级管理 (`Scene.ts`, `Groups.ts`, `Nodes.ts`)
@@ -100,4 +107,6 @@ classDiagram
   * 几何块存储 SMLib `CSMB` v1 二进制流（内嵌 `CraneTopologyIdAttr` 拓扑 ID 表）；元数据块以 JSON 存储场景树、分组、名称、材质、图层与辅助空物体。
   * 读取旧版 v1 非 SMLib 文档时显式抛出 `LegacyDocumentVersionError`。
 * **外部格式 (`ImporterExporter.ts`)**：原生支持 `.smb` / `.obj` / `.stl` 导入导出，并通过 `crane-cad-converter` 子进程 CLI 支持 `.step` / `.stp` / `.iges` / `.igs`。
-* **自动崩溃恢复 (`Backup.ts` & `TempDir.ts`)**：定期在系统临时目录写入 `backup.<env>.crane`，异常退出重启后自动恢复现场。
+* **崩溃安全自动恢复 (`Backup.ts` & `TempDir.ts`)**：
+  * 定期在系统临时目录写入 `backup.<env>.crane`，异常退出重启后自动恢复现场。
+  * **`Backup.load()` `.loading.lock` 崩溃循环防护**：加载备份前先写入 `.loading.lock` 哨兵文件并在成功完成后删除；若加载期间触发原生崩溃，下次启动检测到残留锁文件时自动将损坏备份隔离重命名为 `backup.corrupt.<timestamp>.crane` 并干净启动，同时支持通过环境变量 `CRANE3D_SKIP_BACKUP=1` 或菜单 `Help -> Emergency clear backup` 手动跳过恢复。
