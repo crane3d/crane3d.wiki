@@ -1,0 +1,86 @@
+# 04. 视口系统、可视化模型与 Three.js 渲染管线
+
+> 核心源码：`src/components/viewport/Viewport.tsx`, `src/components/viewport/ViewportNavigator.ts`, `src/editor/MeshCreator.ts`, `src/visual_model/*`
+
+## 1. 视口架构 (`src/components/viewport/Viewport.tsx`)
+
+`<crane3d-viewport>` 铺满全画幅 3D 舞台（`.gui-stage`，`100vw × 100vh`），封装 WebGL 渲染循环、相机控制、构造平面管理与多路输入分发：
+
+```mermaid
+classDiagram
+    class Viewport {
+        -THREE.Scene scene
+        -THREE.Scene phantomsScene
+        -THREE.Scene helpersScene
+        -ProxyCamera camera
+        -OrbitControls navigationControls
+        -EffectComposer composer
+        -ViewportControlMultiplexer multiplexer
+        -ViewportSelector selector
+        -ViewportPointControl points
+        -ConstructionPlaneGenerator cplanes
+        +render()
+        +togglePerspective()
+        +toggleXRay()
+        +toggleEdges()
+        +toggleFaces()
+        +toggleOverlays()
+        +focus()
+    }
+```
+
+* **三层渲染场景**：`scene`（正式几何体与空物体）、`phantomsScene`（半透明幻影预览体）、`helpersScene`（3D Gizmo、捕捉指示器、网格与坐标轴）。
+* **`ViewportControlMultiplexer`**：统一接收视口指针与滚轮事件，按当前交互上下文在 `OrbitControls`（轨道导航）、`ViewportSelector`（点击/框选拾取）与 `ViewportPointControl`（控制点拖拽）之间路由事件。
+* **`ProxyCamera`**：无缝代理 `PerspectiveCamera` 与 `OrthographicCamera`，支持轴向视图对齐与选中聚焦（`focus`）。
+
+## 2. 后处理渲染管线 (`EffectComposer`)
+
+```mermaid
+flowchart LR
+    A["1. Main Scene Pass<br>(主几何场景)"] --> B["2. Hover Outline Pass<br>(悬停轮廓描边)"]
+    B --> C["3. Selection Outline Pass<br>(选中轮廓描边)"]
+    C --> D["4. Phantoms Pass<br>(半透明幻影预览)"]
+    D --> E["5. Helpers Pass<br>(3D Gizmo 与网格)"]
+    E --> F["6. Navigator Pass<br>(右上角 ViewCube 导航球)"]
+    F --> G["7. Gamma Correction Pass<br>(Gamma 色彩校正)"]
+```
+
+* **ViewCube 顶部避让 (`ViewportNavigator.ts`)**：右上角导航球通过 `topOffset`（`44px`，窄矮窗口 `max-height: 639px` 时自适应缩放为 `84px`）避让 `40px` 顶部实色 `TitleBar`，并与下方右侧 `Snaps/Planes` 组合舱保持清晰间距。
+* **Three.js r140 版本约束**：`OutlinePass.js`、`Viewport.tsx` 与 `VisualModel.ts` 深度依赖 Three.js `0.140.0` 的 `sRGBEncoding`、`PlaneBufferGeometry` 与 `GammaCorrectionShader`，不可随意跨大版本升级 `three`。
+
+## 3. B-Rep 网格细分与可视化模型 (`MeshCreator.ts` & `VisualModel.ts`)
+
+```text
+SMLib HandleRef (C++ B-Rep, 1:1 世界单位)
+   │
+   ▼  CachedSerialMeshCreator (LRU-512 缓存，键为 handleId:generation:quality)
+   ▼  VisualModelBuilder (SolidBuilder / SpaceInstanceBuilder / PlaneInstanceBuilder)
+visual.Solid (Three.js Object3D)
+   └── SolidLOD (high / low)
+        ├── FaceGroup (合并三角网格，按 GeometryGroup 绑定 faceId)
+        └── CurveGroup (LineSegments2 高精度边线 + X-Ray 透视线，绑定 edgeId)
+```
+
+* **`CachedSerialMeshCreator`**：按 `${handle.id}:${handle.generation}:${quality}` 缓存 SMLib 细分网格（容量 512），显著降低撤销/重做与重复预览时的重复细分开销。
+* **多级精度**：区分正式实体高精度、曲线/面域常规精度与交互预览快速精度。
+
+## 4. 材质系统与渲染模式 (`RenderedSceneBuilder.ts` & `MaterialDatabase.ts`)
+
+| 材质模式 (`MaterialMode`) | 视觉表现说明 |
+| :--- | :--- |
+| **`matcap`** | 默认模式，使用工作室 MatCap 贴图检查曲面连续性与高光走势 |
+| **`colored-matcap`** | 在 MatCap 光照基础上叠加对象自定义颜色 |
+| **`colored-silhouette`** | 扁平彩色剪影模式，用于检查轮廓比例 |
+| **`black-silhouette`** | 纯黑剪影模式，用于评估剪影识别度 |
+| **Rendered (Physical)** | 基于物理的 PBR 材质与 HDRI 环境光照 |
+
+`MaterialDatabase` 同时维护选中面、悬停面、未选中/选中边线及控制点的专用高亮材质。
+
+## 5. 纯 Three.js 屏幕容差射线检测 (`VisualModelRaycasting.ts` & `GeometryPicker.ts`)
+
+`VisualModelRaycasting.ts` 完全移除旧内核求交依赖，基于纯 Three.js 实现了带屏幕像素容差与拓扑优先级的 CAD 专用 `raycast()`：
+1. **`ControlPoint.raycast`**（优先级 `1`）：按相机距离动态缩放屏幕拾取半径。
+2. **`Curve3D.raycast` & `CurveEdge.raycast`**（优先级 `2` / `3`）：引入屏幕像素容差，解决 1px 细长边难以点中的问题。
+3. **`Region.raycast` & `Face.raycast`**（优先级 `4` / `4.1`）：基于三角网格精确命中并返回 `topologyItem` 与持久化 `faceId`。
+
+`GeometryPicker` 综合**拓扑优先级 + 射线深度**对命中结果排序，确保在实体表面上也能稳定拾取边缘与控制点。
