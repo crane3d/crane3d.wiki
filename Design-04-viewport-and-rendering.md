@@ -42,11 +42,11 @@ flowchart LR
     C --> D["4. Phantoms Pass<br>(半透明幻影预览)"]
     D --> E["5. Helpers Pass<br>(3D Gizmo 与网格)"]
     E --> F["6. Navigator Pass<br>(右上角 ViewCube 导航球)"]
-    F --> G["7. Gamma Correction Pass<br>(Gamma 色彩校正)"]
+    F --> G["7. Output Pass<br>(sRGB 色彩空间输出)"]
 ```
 
-* **ViewCube 顶部避让 (`ViewportNavigator.ts`)**：右上角导航球通过 `topOffset`（`44px`，窄矮窗口 `max-height: 639px` 时自适应缩放为 `84px`）避让 `40px` 顶部实色 `TitleBar`，并与下方右侧 `Snaps/Planes` 组合舱保持清晰间距。
-* **Three.js r140 版本约束**：`OutlinePass.js`、`Viewport.tsx` 与 `VisualModel.ts` 深度依赖 Three.js `0.140.0` 的 `sRGBEncoding`、`PlaneBufferGeometry` 与 `GammaCorrectionShader`，不可随意跨大版本升级 `three`。
+* **ViewCube 顶部避让与无头容错 (`ViewportNavigator.ts`)**：右上角导航球通过 `topOffset`（`44px`，窄矮窗口 `max-height: 639px` 时自适应缩放为 `84px`）避让 `40px` 顶部实色 `TitleBar`，并与下方右侧 `Snaps/Planes` 组合舱保持清晰间距；`ViewportNavigatorExecutor.getSpriteMaterial()` 对 2D Canvas 上下文做空值保护，兼容无头/JSDOM 渲染与测试环境。
+* **Three.js r187 渲染与色彩管理**：基于 Three.js `0.187.0`（`WebGLRenderer` + 默认 `ColorManagement`）与统一 `three/addons/*.js` 路径；主渲染管线使用 `renderer.outputColorSpace = THREE.SRGBColorSpace`、`OutputPass`、强类型 `OutlinePass.ts`（含完整 GPU 资源释放）、`THREE.Timer` 以及适配 r187 离屏物理像素视口的 `ViewportNavigatorPass`（同时支持 `dpr=1/2`）。
 
 ## 3. B-Rep 网格细分与可视化模型 (`MeshCreator.ts`, `tessellator.cc` & `VisualModel.ts`)
 
@@ -68,7 +68,7 @@ visual.Solid (Three.js Object3D)
   * 直接基于已重映射的 `SmPolyFace->GetOriginalFace()` 提取水密边界折线（带面偶与 `SmApiTessellateBoundaries` 回退）。
   * `TessellationOptions` 与 `MeshCreator` 暴露可选 `maxEdgeLength` 与 `maxAspectRatio` 参数用于精细网格控制。
 * **`CachedSerialMeshCreator`**：按 `${handle.id}:${handle.generation}:${quality}` 缓存 SMLib 细分网格（容量 512），显著降低撤销/重做与重复预览时的重复细分开销。
-* **多级精度**：区分正式实体高精度、曲线/面域常规精度与交互预览快速精度。
+* **多级精度与曲线控制点**：区分正式实体高精度、曲线/面域常规精度与交互预览快速精度；`SpaceInstanceBuilder.fromKernelCurve()` 同步生成曲线控制点 `position` / `color` 缓冲并绑定 `Layers.ControlPoint` 图层，支撑视口控制点拾取与拖拽编辑。
 
 ## 4. 材质系统与渲染模式 (`RenderedSceneBuilder.ts` & `MaterialDatabase.ts`)
 

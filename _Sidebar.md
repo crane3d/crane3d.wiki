@@ -32,3 +32,4 @@
   * [more](Plan-more)
   * [C3D 替换为 SMLib（usd-brep）可执行工程规格与开发计划](Plan-smlib)
   * [全量几何命令、选项组合与 SMLib C++ 测试补全计划](Plan-tests)
+  * [Three.js r140 → r187 升级技术分析与实施计划](Plan-threejs)

@@ -13,7 +13,7 @@
 | **几何内核层** | 开源 SMLib (`external/usd-brep`) + C++17 N-API (`build/Release/smlib.node`) | 精确 NURBS 曲线/曲面、B-Rep 实体布尔、圆角/倒角、放样/扫掠、直接建模、自适应网格细分、`.smb` 序列化与原生崩溃黑匣子 |
 | **状态与模型层** | TypeScript `6.0.3` (`moduleResolution: "bundler"`) + `signals` | `Editor` 中央协调器、`GeometryDatabase`、`Scene`、`SelectionDatabase`、Memento `History` 撤销栈 |
 | **交互与命令层** | `CancellablePromise` 协程 + `GeometryFactory` | 多步骤拾取状态机、实时非破坏性预览、亚公差与内核错误韧性保护、3D Gizmo 操纵器 |
-| **三维渲染层** | Three.js `0.140.0` | `VisualModel` 拓扑代理、纯 Three.js 屏幕容差射线与框选、MatCap/HDRI 材质与轮廓描边后处理 |
+| **三维渲染层** | Three.js `0.187.0` (`WebGLRenderer`) | `VisualModel` 拓扑代理、纯 Three.js 屏幕容差射线与框选、sRGB `ColorManagement`、`OutputPass`、MatCap/HDRI 材质与轮廓描边后处理 |
 | **界面与快捷键层** | Preact `10` Web Components (`<crane3d-*>`) + Tailwind CSS + `atom-keymap-crane3d` | 全画幅 3D 视口 + 悬浮 HUD 面板、动态上下文工具栏、CSS 选择器级快捷键映射 |
 
 ## 2. Electron 双进程模型与启动时序

@@ -1,6 +1,6 @@
 # 03. 核心编辑器、几何数据库、场景层级与持久化
 
-> 核心源码：`src/editor/Editor.ts`, `src/editor/EditorSignals.ts`, `src/editor/GeometryDatabase.ts`, `src/editor/History.ts`, `src/editor/Scene.ts`, `src/editor/serialization/*`
+> 核心源码：`src/editor/Editor.ts`, `src/editor/EditorSignals.ts`, `src/editor/GeometryDatabase.ts`, `src/editor/History.ts`, `src/editor/Scene.ts`, `src/editor/curves/*`, `src/editor/serialization/*`
 
 ## 1. 中央协调器 (`Editor.ts` & `EditorSignals.ts`)
 
@@ -43,7 +43,7 @@
 * **`handleModel: Map<SimpleName, HandleRef>`**：维护正式几何体的引用计数句柄（入库/临时/备忘录时 `retain()`，移除/取消/恢复/清空时 `release()`，复制时 `cloneHandle()`）。
 * **正负 ID 隔离 (`SimpleName`)**：正整数（`1, 2, ...`）分配给正式持久化对象；负整数（`-1, -2, ...`）分配给命令预览期间的临时对象。
 * **`version2id` / `id2version`**：记录对象替换前后的版本映射，支撑历史回退与拓扑追溯。
-* **`automatics`**：标记由闭合共面曲线自动生成的 `Region` 面域对象。
+* **`automatics`**：标记由闭合共面曲线自动生成的 `Region` 面域对象；`ContourManager` 通过 `transaction()` 批量聚合曲线增删改并驱动 `PlanarCurveDatabase` 与 `RegionManager` 重算 2D DCEL 区域（直接调用数据库操作，避免内核队列重入死锁）。
 
 ### 2.2 临时对象与幻影预览
 * **临时对象 (`temporaryObjects`)**：命令交互拖拽期间通过 `addTemporaryItem()` / `replaceWithTemporaryItem()` 在独立 Three.js 场景中实时渲染预览体并临时隐藏原实体；临时网格生成失败时自动恢复原始对象可见性并释放临时句柄；取消时清理并恢复原状，确认时 `commit()` 正式入库。

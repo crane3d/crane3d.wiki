@@ -1,6 +1,6 @@
 # Crane3D 架构与设计文档索引
 
-本目录归档 **Crane3D**（`crane3d/crane3d`）当前的系统架构与核心子系统设计，基于 **Node.js 26.15 LTS + Yarn 4.19.0 + Electron 45 + TypeScript 6.0 + Preact 10 + Three.js r140 + 开源 SMLib C++ 内核 (`external/usd-brep`)** 与**全画幅悬浮 HUD 界面架构**整理。
+本目录归档 **Crane3D**（`crane3d/crane3d`）当前的系统架构与核心子系统设计，基于 **Node.js 26.15 LTS + Yarn 4.19.0 + Electron 45 + TypeScript 6.0 + Preact 10 + Three.js 0.187.0 + 开源 SMLib C++ 内核 (`external/usd-brep`)** 与**全画幅悬浮 HUD 界面架构**整理。
 
 > 代码改动与本目录文档的联动刷新规范详见 [`docs/AGENTS.md`](https://github.com/crane3d/crane3d/blob/master/docs/AGENTS.md)。
 
@@ -15,5 +15,5 @@
 | **05** | [05-selection-and-snapping.md](Design-05-selection-and-snapping) | 拓扑选择系统与三维几何捕捉：8 类 `TypedSelection`、`SelectionModeSet` 与 `LayerManager`（含 X-Ray）联动、点击/钻取/框选策略、基于 SMLib 解析曲线与 Frenet 导数的特征/衍生捕捉（`src/selection/`, `src/editor/snaps/`） |
 | **06** | [06-command-system-and-modeling.md](Design-06-command-system-and-modeling) | 命令系统、建模算子与 3D Gizmo 交互：`CancellablePromise` 协程、`Command`/`GeometryFactory` 状态机、24 工厂交互拖拽错误韧性与亚公差保护、`src/commands/` 零 Three.js 几何约束与三轴组合 Gizmo（`src/command/`, `src/commands/`） |
 | **07** | [07-gui-layout-and-keybindings.md](Design-07-gui-layout-and-keybindings) | GUI 布局架构、Web Components 界面与快捷键引擎：全画幅 3D 视口 + 悬浮 HUD 分层布局、实色 `TitleBar` 与点击型下拉菜单、动态版本/文件名同步、`Help` 诊断菜单入口与 `atom-keymap-crane3d`（`src/index.html`, `src/css/index.css`, `src/components/`, `src/startup/`） |
-| **08** | [08-build-testing-and-ci.md](Design-08-build-testing-and-ci) | 构建、测试、打包与 CI 工程规范：Node 26.15 LTS + Yarn 4.19.0 + Electron 45 + Forge 8 + TypeScript 6.0 + Jest 30 + ESLint 10、`ensure-smlib.cjs` 源码变动自动重编、75 个 Jest CI 套件、本地 ASan/泄漏体检与 GitHub Wiki 自动同步（`package.json`, `forge.config.js`, `jest.ci.config.ts`, `.github/workflows/`） |
+| **08** | [08-build-testing-and-ci.md](Design-08-build-testing-and-ci) | 构建、测试、打包与 CI 工程规范：Node 26.15 LTS + Yarn 4.19.0 + Electron 45 + Forge 8 + TypeScript 6.0 + Jest 30 + ESLint 10、`ensure-smlib.cjs` 源码变动自动重编、119 个全量自动发现 Jest CI 套件、本地 ASan/泄漏体检与 GitHub Wiki 自动同步（`package.json`, `forge.config.js`, `jest.ci.config.ts`, `.github/workflows/`） |
 | **09** | [09-diagnostics-logging-and-crash-reporting.md](Design-09-diagnostics-logging-and-crash-reporting) | 跨平台诊断、统一日志、原生崩溃捕获与本地检查工具：按会话存储隔离、分级同步/异步日志、Windows DbgHelp / POSIX 信号捕获、64 槽 N-API 黑匣子、内存/句柄/GPU 泄漏监控与本地 ASan/压测工具链（`src/diagnostics/`, `backends/smlib/src/crash_diagnostics.*`, `tools/check-*.cjs`） |
