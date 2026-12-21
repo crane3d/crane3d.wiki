@@ -1,6 +1,6 @@
 # Three.js GPU 资源释放问题分析、优化方案与测试计划
 
-> 关联调研文档：[Crane3D Three.js 可视化架构与数据全生命周期调研](topics-visulizatoin)  
+> 关联调研文档：[Crane3D Three.js 可视化架构与数据全生命周期调研](Topic-visulizatoin)  
 > 适用范围：`src/editor/`、`src/visual_model/`、`src/command/`、`src/commands/export/`、`__tests__/`
 
 ---

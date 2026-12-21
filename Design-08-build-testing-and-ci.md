@@ -75,7 +75,7 @@ CI 测试已全面切换为 `<rootDir>/__tests__/**/*.test.ts` 全量自动发�
 ## 5. CI、Wiki 自动同步与演进约束
 
 * **主 CI 工作流 (`.github/workflows/ci.yml`)**：使用 Node.js `26.15.0` + Corepack Yarn 4 与 `submodules: recursive`，依次执行 `yarn install --immutable`、`yarn build:smlib`、`yarn test:smlib:cpp`、`yarn lint && yarn exec tsc --noEmit`、`yarn ci` 与 `yarn package`。
-* **Wiki 自动同步工作流 (`.github/workflows/sync-wiki.yml`)**：监听 `master` 分支下 `docs/**` 改动（并支持 `workflow_dispatch` 手动触发），运行 `tools/sync-wiki-prepare.cjs` 将 `docs/` 扁平化防重名映射、自动改写相对链接与图片 Raw URL、生成 `Home.md` / `_Sidebar.md` / `_Footer.md` / 各类索引页后自动推送至 GitHub Wiki。
+* **Wiki 自动同步工作流 (`.github/workflows/sync-wiki.yml`)**：监听 `master` 分支下 `docs/**` 改动（并支持 `workflow_dispatch` 手动触发），运行 `tools/sync-wiki-prepare.cjs` 将 `docs/` 扁平化防重名映射、自动改写相对链接与图片 Raw URL、生成 `Home.md` / `_Sidebar.md` / `_Footer.md` 与各板块索引页（`Design-Index` / `Features-Index` / `Commands-Index` / `Plans-Index` / `Topics-Index`，覆盖 `docs/topics/` 技术专题）后自动推送至 GitHub Wiki。
 * **核心版本边界**：
   * **Three.js 锁定 `0.187.0`**：保留 `WebGLRenderer` 路径，通过 ESLint `no-restricted-imports` 禁止旧版 `three/examples/jsm/*` 路径；重大渲染变更可通过 `tools/visual-regression/`（`Xvfb` + Electron SwiftShader 无头截图比对，详见 `docs/google.md`）验证视觉回归。
   * **C++ 格式化**：统一由 `.clang-format` 管控。
