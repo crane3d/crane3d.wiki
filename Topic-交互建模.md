@@ -174,49 +174,50 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     actor User as 用户
-    participant LC as LineCommand (CurveCommand)
-    participant PP as PointPicker & SnapManager
+    participant LC as LineCommand
+    participant PP as PointPicker 与 SnapManager
     participant KB as LineKeyboardGizmo
-    participant Fac as CurveWithPreviewFactory (主+Preview)
-    participant DB as GeometryDatabase & Viewport
+    participant Fac as CurveWithPreviewFactory
+    participant DB as GeometryDatabase 与 Viewport
 
-    User->>LC: Shift+A 启动 command:line
-    LC->>DB: layers.showControlPoints() + ensure(hide)
-    LC->>Fac: 创建 CurveWithPreviewFactory (type=Polyline3D)
-    LC->>KB: 并行启动 keyboard.execute() (监听 undo / type)
+    User->>LC: 按 Shift+A 启动画直线命令
+    LC->>DB: 开启控制点图层并注册 ensure 自动恢复
+    LC->>Fac: 创建双工厂实例 (Polyline3D)
+    LC->>KB: 并行启动快捷键监听 (undo / type)
 
-    loop while (true) 连续选点循环
-        LC->>PP: addSnaps() 注入历史顶点与 "Closed" 起点捕捉
-        LC->>PP: await pointPicker.execute(onMove, { rejectOnFinish: true })
+    loop 连续选点循环
+        LC->>PP: addSnaps() 注入历史顶点与 Closed 起点捕捉
+        LC->>PP: 等待 pointPicker.execute (启用 rejectOnFinish)
 
-        loop 鼠标移动（橡皮筋预览）
-            User->>PP: pointermove (射线拾取 + 施工平面 + 捕捉)
-            PP->>Fac: preview.last = point → preview.update()
-            Fac->>DB: temporaryObjectAdded → 视口实时显示预览线段
+        loop 鼠标移动橡皮筋预览
+            User->>PP: pointermove 射线拾取与捕捉
+            PP->>Fac: 更新 preview.last 并调用 preview.update()
+            Fac->>DB: 派发 temporaryObjectAdded 实时刷新预览线段
         end
 
         alt 左键点击确定新点
             User->>PP: 左键点击
-            PP-->>LC: resolve({ point, snap })
-            alt wouldBeClosed(point) == true
-                LC->>LC: closed = true; throw new Finish() (跳出循环)
-            else 普通顶点
-                LC->>Fac: push(point) → makeCurve.update() (刷新临时折线)
+            PP-->>LC: 返回 point 与 snap
+            alt 命中起点自动闭合
+                LC->>LC: 标记 closed=true 并抛出 Finish 跳出循环
+            else 追加普通顶点
+                LC->>Fac: push(point) 并调用 makeCurve.update()
             end
-        else 键盘撤销上一点 (undo)
-            User->>KB: 触发 undo
+        else 键盘撤销上一点
+            User->>KB: 触发 undo 快捷键
             KB->>PP: pointPicker.undo()
-            KB->>Fac: makeCurve.undo() → update()
-        else 右键 mouse2 / Enter 结束绘制
-            User->>PP: point-picker:finish
-            PP-->>LC: reject(new Finish()) → catch 后 break 跳出循环
+            KB->>Fac: makeCurve.undo() 并刷新预览
+        else 右键短按或回车结束绘制
+            User->>PP: 触发结束选点事件
+            PP-->>LC: reject(Finish) 捕获后 break 跳出循环
         end
     end
 
-    LC->>Fac: makeCurve.preview.cancel() (清除悬空预览段)
-    LC->>Fac: await makeCurve.commit() (提交正式 Polyline3D)
-    Fac->>DB: objectAdded + factoryCommitted + 写入 History
-    LC->>DB: selection.selected.addCurve(result) + 隐藏控制点层
+    LC->>Fac: 调用 preview.cancel() 清除悬空预览段
+    LC->>Fac: 调用 makeCurve.commit() 提交正式折线
+    Fac->>DB: 派发 objectAdded 与 factoryCommitted 并写入历史
+    LC->>DB: 选中新曲线并恢复隐藏控制点层
+
 ```
 
 ---
