@@ -102,18 +102,52 @@
    - 依次执行 7 个 `EffectComposer` Pass：主场景 `RenderPass` → `OutlinePass(Hover)` → `OutlinePass(Selection)` → `phantomsPass`（清深度不清颜色） → `helpersPass`（清深度不清颜色，保证 Gizmo 置顶） → `ViewportNavigatorPass` → `OutputPass`。
    - 帧末调用 `scene.clear()`、`helpersScene.clear()`、`phantomsScene.clear()` 解除父子挂载，支持多视口共享同一套 `VisualModel` 实例。
 
-### 5.2 高亮、轮廓与材质状态管理（`src/visual_model/RenderedSceneBuilder.ts`）
+### 5.2 7 个 `EffectComposer` RenderPass 逐一拆解（各自处理什么数据）
+
+`Viewport` 并非把所有物体丢进同一个 `THREE.Scene` 一次性绘制，而是通过 `EffectComposer` 按固定顺序串联 **7 个 Pass**，分别处理不同业务语义的数据源与深度策略：
+
+| 执行顺序 | Pass 实例与类型 | 消费的数据源（对象类型） | 数据生成与归属模块 | 缓冲与深度策略 | 渲染目的 |
+| :---: | :--- | :--- | :--- | :--- | :--- |
+| **Pass 1** | `renderPass`<br>(`RenderPass`) | `this.scene`：<br>1. `editorScene.visibleObjects`（正式 `Solid`、`SpaceInstance<Curve3D>`、`PlaneInstance<Region>`、`ImageEmpty`）<br>2. `db.temporaryObjects`（Factory 临时预览体 `TemporaryObject`）<br>3. `grid.getOverlay()`（施工平面网格）+ `helpers.axes`（世界坐标轴）<br>4. 非 X-Ray 模式下的 `additionalHelpers`<br>5. `scene.fog`（远景雾效） | `GeometryDatabase`、`Scene`、`Empties`、`GeometryFactory`、`GridHelper`、`Helpers` | `clear = true`<br>清空颜色与深度缓冲 | 绘制主 3D 场景：正式模型、交互预览模型与参考网格。 |
+| **Pass 2** | `outlinePassHover`<br>(`OutlinePass`) | `outlinePassHover.selectedObjects`：由 `RenderedSceneBuilder.outlineHover` 收集的悬停对象 `Outlineable.outline`（`Solid._outline` 懒加载克隆网格或 `ImageEmpty`） | `SelectionDatabase.hovered` → `RenderedSceneBuilder` → `Solid.computeOutline()` | 内部使用独立 `MaskBuffer`、`DepthBuffer`、`EdgeBuffer` 离屏合成后叠加到主颜色缓冲 | 为鼠标悬停的实体/参考图绘制**浅黄色**外轮廓线。 |
+| **Pass 3** | `outlinePassSelection`<br>(`OutlinePass`) | `outlinePassSelection.selectedObjects`：由 `RenderedSceneBuilder.outlineSelection` 收集的选中对象 `Outlineable.outline` | `SelectionDatabase.selected` → `RenderedSceneBuilder` → `Solid.computeOutline()` | 同上，独立离屏检测后叠加 | 为已选中的实体/参考图绘制**明黄色**外轮廓线。 |
+| **Pass 4** | `phantomsPass`<br>(`RenderPass`) | `this.phantomsScene`：`db.phantomObjects`（如布尔差集的半透明红色工具体、倒角/镜像/管道/重建命令的参考幻影体） | 各命令 Factory 的 `calculatePhantoms()` → `db.addPhantom()` | `clear = false`<br>`clearDepth = true`<br>仅当 `phantomObjects.children.length > 0` 时启用 | 在保留主场景颜色的基础上清空深度，使半透明幻影几何体穿透遮挡清晰可见。 |
+| **Pass 5** | `helpersPass`<br>(`RenderPass`) | `this.helpersScene`：<br>1. `editor.helpers.scene`（激活中的 `AbstractGizmo.handle`、`SnapIndicator`、`AxisSnap` 辅助线）<br>2. X-Ray 模式下的 `additionalHelpers` | `AbstractGizmo.execute()`、`SnapPresenter`、`Helpers` | `clear = false`<br>`clearDepth = true`<br>仅当 `helpers.scene.children.length > 0` 时启用 | 清空深度后绘制，确保 Gizmo 拖拽手柄与捕捉线**始终置顶**，绝不被实体遮挡。 |
+| **Pass 6** | `navigatorPass`<br>(`ViewportNavigatorPass`) | `ViewportNavigatorGizmo` 内部独立子场景（右上角 XYZ 视角导航球网格与轴标） | `ViewportNavigator.ts`（同步主 `camera.quaternion`） | 在屏幕右上角独立子视口区域（`setViewport`/`setScissor`）清深度绘制 | 渲染 3D 视角导航球，点击可平滑驱动相机切换正交/标准视图。 |
+| **Pass 7** | `outputPass`<br>(`OutputPass`) | 前 6 个 Pass 合成后的最终离屏 `WebGLRenderTarget` 纹理 | `EffectComposer` | 执行线性空间到 `SRGBColorSpace` 转换（`NoToneMapping`）输出至 Canvas | 完成最终色彩空间校正并呈现到屏幕。 |
+
+### 5.3 高亮、轮廓与材质状态管理（`src/visual_model/RenderedSceneBuilder.ts`）
 
 - **面高亮**：通过 `FaceGroup.mesh.geometry` 的 `groups` 与 `materialIndex`（`0: hovered`、`1: selected`、`2: unselected`、`3: hovered_phantom`）配合材质数组切换，避免拆分合并后的 `BufferGeometry`。
 - **边高亮**：`highlightEdges()` 根据选中/悬停边集合调用 `CurveGroup.slice(edges)` 从 `instanceStart` 缓冲区切片生成临时 `LineSegments2`，挂载到 `edgegroup.temp` 中叠加渲染。
 - **控制点高亮**：直接原地改写 `ControlPointGroup.points.geometry.attributes.color` 顶点色缓冲并置 `needsUpdate = true`。
 - **实体轮廓**：`Solid.outline` 懒加载克隆 `faces.mesh` 与其 `geometry`（调用 `clearGroups()`）并同步 `matrixWorld`，送入 `OutlinePass.selectedObjects`。
 
-### 5.3 交互拾取、框选与捕捉
+### 5.4 交互拾取、框选与捕捉
 
 - **射线拾取（`src/visual_model/GeometryPicker.ts`）**：使用 `THREE.Raycaster` 并与 `LayerManager.visible` 同步图层；在非 X-Ray 模式下截取近距离交点集合，投影到 NDC 屏幕空间计算 2D 距离 `dist2d`，再按拓扑优先级（`ControlPoint(1) < Curve3D(2) < CurveEdge(3) < Region(4) < Face(4.1)`）排序并映射回 `visual.TopologyItem`。
 - **框选（`src/selection/Boxcaster.ts`、`src/visual_model/VisualModelBoxcasting.ts`）**：构造视锥体对实体、面、边、曲线与控制点执行框选相交判定。
 - **Gizmo 交互（`src/command/AbstractGizmo.ts`）**：对不可见的 `picker` 做射线相交，触发 hover/down/move/up 状态机，将鼠标轨迹投影到面向相机的 3D 平面或轴线上计算偏移量，实时回调 `GeometryFactory.update()`。
+
+### 5.5 生命周期视角：事件、交互逻辑、几何计算与显示数据的关联机制
+
+在 Crane3D 中，**输入事件**、**交互逻辑**、**几何计算**与**显示数据**并非线性紧耦合，而是围绕**“数据所有权分层 + 信号驱动脏刷新（`EditorSignals`）”**闭环协作：
+
+1. **事件 → 交互逻辑（同步响应）**：
+   - DOM `pointermove` / `pointerdown` / `keydown` 经 `ViewportControlMultiplexer` 分发给当前激活的控制器（`ViewportSelector`、`ViewportPointControl`、`OrbitControls`）或正在运行的 `AbstractGizmo`。
+   - 交互层通过 `GeometryPicker` / `SnapPicker` 读取现有显示数据（`scene.selectableObjects` 与 `helpers.scene`）完成拾取与捕捉，产出两类结果：
+     - **纯视图交互态**：更新 `SelectionDatabase`（选中/悬停）或 `editor.helpers.scene`（Gizmo 位置、捕捉辅助线），派发 `selectionChanged` / `hoverDelta` / `gizmoChanged`；
+     - **建模参数变化**：修改 `GeometryFactory` 的参数属性并调用 `factory.update()`（或确认时调用 `factory.commit()`）。
+2. **交互逻辑 → 几何计算（异步状态机隔离）**：
+   - `GeometryFactory` 内部以 `updating` + `hasNext` 状态机吸收高频拖拽事件，丢弃过时的中间帧计算，异步调用 SMLib 内核产出临时 `HandleRef`。
+   - **预览期**将结果写入隔离的 `db.temporaryObjects`（主预览）与 `db.phantomObjects`（幻影体），不修改正式 `geometryModel` 和 `History`；**提交期**才写入正式数据库并拍取 `Memento` 快照。
+3. **几何计算 → 显示数据（信号驱动状态同步）**：
+   - 临时对象创建触发 `temporaryObjectAdded`，`RenderedSceneBuilder` 立即为其套用与原物体一致的材质（或 Matcap/PBR 默认材质）；
+   - 预览批次完成后 `GeometryFactory` 同步执行防闪烁切换（隐藏原体 → 销毁上一批临时体 → 显示新临时体）并派发 `factoryUpdated`；提交或撤销时派发 `objectAdded` / `objectReplaced` / `objectRemoved` / `historyChanged`。
+4. **显示数据 → 帧渲染（按需单帧装配）**：
+   - `Viewport` 订阅上述所有信号并将 `needsRender = true`；在下一帧 `requestAnimationFrame` 中，从各数据仓库（`Scene`、`GeometryDatabase`、`Helpers`、`Selection`）一次性拉取当前最新数据分别装入 3 个 `THREE.Scene` 和 2 个 `OutlinePass`，依次执行 7 个 Pass 输出画面，帧末清空场景引用完成闭环。
+
+> 各数据类型的完整定义、内存归属与相互转换细节，请参阅配套文档 [docs/topics/data.md](Topic-data)。
 
 ---
 
