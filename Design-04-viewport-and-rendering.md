@@ -1,6 +1,6 @@
 # 04. 视口系统、可视化模型与 Three.js 渲染管线
 
-> 核心源码：`src/components/viewport/Viewport.tsx`, `src/components/viewport/ViewportNavigator.ts`, `src/editor/MeshCreator.ts`, `src/visual_model/*`, `backends/smlib/src/tessellator.cc`
+> 核心源码：`src/components/viewport/Viewport.tsx`, `src/components/viewport/ViewportNavigator.ts`, `src/editor/MeshCreator.ts`, `src/visual_model/*`, `src/commands/export/ExportFactory.ts`, `src/command/AbstractGizmo.ts`, `src/command/MiniGizmos.ts`, `backends/smlib/src/tessellator.cc`
 
 ## 1. 视口架构 (`src/components/viewport/Viewport.tsx`)
 
@@ -82,7 +82,38 @@ visual.Solid (Three.js Object3D)
 
 `MaterialDatabase` 同时维护选中面、悬停面、未选中/选中边线及控制点的专用高亮材质。
 
-## 5. 纯 Three.js 屏幕容差射线检测 (`VisualModelRaycasting.ts` & `GeometryPicker.ts`)
+## 5. Three.js GPU 资源生命周期、动态缓冲复用与防泄漏规范
+
+### 5.1 关键实现机制
+* **边线高亮动态缓冲复用 (`CurveGroup.updateHighlight` & `HighlightEdgeBuffer`)**：
+  * `CurveGroup` 为 `selected` 与 `hovered` 两个槽位懒分配持久化 `HighlightEdgeBuffer`（底层 `LineSegmentsGeometry` + `THREE.DynamicDrawUsage`），默认初始容量为 `64` 线段。
+  * 高频鼠标悬停/选中切换时，通过 `dirtyKey` 跳过无变化帧，复用现有 `Float32Array` 缓冲与 `instanceCount` 原地更新（仅在超出容量时按 2× 扩容并 `dispose()` 旧几何体），配合 `frustumCulled = false` 避免每帧重算包围球；清空高亮时仅设置 `mesh.visible = false` 与 `instanceCount = 0`。
+  * `CurveGroup.dispose()` 统一释放两个持久化槽位以及遗留的 `temp` 临时高亮对象（绝不销毁全局共享 `LineMaterial`）。
+* **`Solid._outline` 轮廓几何体释放 (`Solid.dispose`)**：`Solid.dispose()` 遍历并释放懒生成的 `this._outline` 轮廓网格几何体，并置空 `this._outline = undefined`（不触碰全局共享材质）。
+* **导出临时几何体清理 (`ExportFactory.doCommit`)**：`ExportFactory.doCommit()` 使用 `try ... finally` 块确保导出期间构造的临时 `line.geometry`、`line.userData.geometry` 与合并后的 `merged` 几何体在正常返回或异常退出时全部释放。
+* **Gizmo 几何体共享与统一销毁 (`AbstractGizmo.ts` & `MiniGizmos.ts`)**：
+  * `AbstractGizmo` 提供 `registerDisposableGeometry()` 与 `disposeGeometries()`，在命令执行结束/取消的清理阶段统一释放实例级几何体；
+  * `GizmoStateMachine` 的 `cameraPlane` 几何体/材质以及 `MiniGizmos` 中固定尺寸的手柄/旋钮几何体提升为模块级常量复用，避免每次命令触发重复创建 GPU 缓冲。
+
+### 5.2 面向后续开发的 GPU 资源治理设计原则
+为避免新增命令、可视化组件、后处理或编辑器功能再次引入 GPU 资源泄漏或悬空引用，所有相关模块须遵循以下 6 项设计原则（与 [`03-editor-database-and-history.md`](Design-03-editor-database-and-history) 中的引用计数机制配套）：
+
+| 维度 | 核心规则 | 典型反例（严禁） | 推荐范式 |
+| :--- | :--- | :--- | :--- |
+| **1. 单点所有权** | 共享材质/纹理归仓库管，实例几何/材质归对象管 | 在 `Solid.dispose()` / `ImageEmpty.dispose()` 中销毁 `MaterialDatabase` 材质或 `Images` 共享纹理 | 视图仅销毁自身独享的 `BufferGeometry` / 私有 `Material`；共享资源仅在仓库 `clear()` 中统一释放 |
+| **2. 历史栈引用计数** | 进入 `Memento` 的 GPU 视图对象必须走对称 `retain` / `release` | 在 `removeItem()` 直接 `dispose()`（Undo 后黑屏）或完全不 `dispose()`（永久泄漏） | 参考 `GeometryDatabase.viewRefCounts` 与 `Empties.emptyRefCounts`：恢复时先 `retain` 目标再 `release` 旧状态；移除时先发信号解绑再 `release` |
+| **3. 瞬态资源 `finally` 兜底** | 临时 `saveToMemento()` 与导出/计算临时几何体必须在同作用域释放 | `serialize()` / `export()` 异常或正常返回后遗留未 `dispose()` 的快照与 `WireframeGeometry` | 统一使用 `try { ... } finally { memento.dispose(); /* 或 geo.dispose() */ }` |
+| **4. 热路径缓冲复用** | `pointermove` / `hover` / 渲染循环中禁止反复 `new Geometry()` | 每次悬停清空 `temp` 并重新 `slice()` 创建 `LineSegmentsGeometry` | 持久化槽位 + `THREE.DynamicDrawUsage` + `Float32Array.set()` + `instanceCount` + 2× 扩容释放旧缓冲 + `dirtyKey` 跳过 |
+| **5. 懒缓存与容器清理** | 懒加载 GPU 缓存必入 `dispose()`；清容器前先递归释子对象 | 新增 `_outline` 等懒字段却忘记在 `dispose()` 释放；直接调用 `Group.clear()` / `Scene.clear()` | `dispose()` 中同步遍历销毁并置空懒字段；清空 `temporaryObjects` / `phantomObjects` 前先调用子节点 `dispose()` |
+| **6. 重置时序与 Gizmo 复用** | 销毁视图前先清选区与后处理引用；固定尺寸 Gizmo 提升为模块常量 | `Editor.clear()` 先清空数据库再清选区（导致 `OutlinePass` 持有已销毁网格）；每次命令实例化重复 `new PlaneGeometry()` | `Editor.clear()` 先清 `hovered`/`selected` 并派发 `selectionChanged`；实例私有几何体走 `AbstractGizmo.registerDisposableGeometry()` |
+
+### 5.3 自动化回归防线
+* **L1 单元测试 (`__tests__/visual_model/ThreeResourceDisposal.test.ts`)**：任何新增可视化类型、`Empty` 子类、导出器或带私有几何体的 Gizmo，须补充用例验证「删除 → Undo 有效 → 覆盖 Redo / Clear 后 `dispose()` 恰好调用 1 次」以及「全局共享材质/纹理零误销毁」。
+* **L2/L3 真实 WebGL 基准 (`tools/perf/viewport-benchmark.cjs`)**：涉及渲染管线、高亮逻辑或历史栈的改动，合入前须运行 Headless Electron + WebGLRenderer 基准测试，确认：
+  * 高频边线悬停稳态增量 `steadyGeometriesDelta === 0`；
+  * 多轮建模 + 参考图 + Undo/Redo + 清场压测后 `stress200.geometriesDelta === 0` 且 `texturesDelta === 0`。
+
+## 6. 纯 Three.js 屏幕容差射线检测 (`VisualModelRaycasting.ts` & `GeometryPicker.ts`)
 
 `VisualModelRaycasting.ts` 完全移除旧内核求交依赖，基于纯 Three.js 实现了带屏幕像素容差与拓扑优先级的 CAD 专用 `raycast()`：
 1. **`ControlPoint.raycast`**（优先级 `1`）：按相机距离动态缩放屏幕拾取半径。
